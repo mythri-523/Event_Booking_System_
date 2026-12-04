@@ -1,0 +1,147 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ORGANIZER
+  ADMIN
+}
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+enum HoldStatus {
+  ACTIVE
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+}
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+enum PaymentStatus {
+  CREATED
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+  REVIEW
+}
+
+model User {
+  id String @id @default(cuid())
+  name String
+  email String @unique
+  passwordHash String
+  role Role @default(USER)
+  createdAt DateTime @default(now())
+  events Event[]
+  holds Hold[]
+  bookings Booking[]
+}
+
+model Event {
+  id String @id @default(cuid())
+  organizerId String
+  organizer User @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  title String
+  slug String @unique
+  description String @db.Text
+  category String
+  venue String
+  city String
+  startsAt DateTime
+  posterUrl String?
+  pricePaise Int
+  status EventStatus @default(DRAFT)
+  createdAt DateTime @default(now())
+  inventory EventInventory?
+  holds Hold[]
+  bookings Booking[]
+  @@index([status, startsAt])
+  @@index([organizerId])
+}
+
+model EventInventory {
+  eventId String @id
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  capacity Int
+  reserved Int @default(0)
+  sold Int @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model Hold {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  quantity Int
+  status HoldStatus @default(ACTIVE)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  booking Booking?
+  payments Payment[]
+  @@index([eventId, status, expiresAt])
+  @@index([userId, createdAt])
+}
+
+model Booking {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  eventId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  holdId String @unique
+  hold Hold @relation(fields: [holdId], references: [id], onDelete: Restrict)
+  quantity Int
+  unitPricePaise Int
+  totalPaise Int
+  status BookingStatus @default(CONFIRMED)
+  createdAt DateTime @default(now())
+  payments Payment[]
+  @@index([userId, createdAt])
+  @@index([eventId, status])
+}
+
+model Payment {
+  id String @id @default(cuid())
+  manualReference String? @unique
+  method String @default("UPI_QR")
+  bookingId String?
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  holdId String
+  hold Hold @relation(fields: [holdId], references: [id], onDelete: Restrict)
+  providerOrderId String? @unique
+  providerPaymentId String? @unique
+  amountPaise Int
+  status PaymentStatus @default(CREATED)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([holdId, status])
+}
+
+model IdempotencyRecord {
+  key String @id
+  userId String
+  operation String
+  response Json
+  createdAt DateTime @default(now())
+  @@index([userId, operation])
+}
+
+model WebhookEvent {
+  id String @id
+  event String
+  processedAt DateTime @default(now())
+}
